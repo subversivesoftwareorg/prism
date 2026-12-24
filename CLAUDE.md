@@ -26,9 +26,10 @@ log stream --predicate 'subsystem == "com.subversivesoftware.prism"' --level deb
 - **ProxyServer** — Network.framework TCP proxy. Handles HTTP (full request/response observation) and HTTPS CONNECT (hostname + byte count only).
 - **TrafficRecorder** — Lock-protected ring buffer, retains 1 hour of raw traffic data.
 - **TrafficSummarizer** — Generates hourly summaries with domain breakdowns and privacy analysis. Persists to ~/Library/Application Support/Prism/summaries/.
+- **SummaryCursor** — Picks what each summary covers. Periods are consecutive half-open `[start, end)` intervals, each starting where the previous summary ended (seeded from saved summaries at launch). It tracks which requests it has counted, so a clock change cannot make a summary recount or skip one. Scheduled and manual runs share it via `ProxyStore.generateSummaryNow()`.
 - **PrivacyAnalyzer** — Detects known trackers, unencrypted traffic, fingerprinting headers, tracking beacons, and excessive connections.
 - **SystemProxyManager** — Configures macOS system HTTP proxy via `networksetup`.
-- **TrafficDatabase** — SQLite-backed persistent history. Stores completed requests (no headers), hourly stats with domain breakdown, and a domain catalog for first-seen tracking. WAL mode, NSLock-serialized, 30-second drain from recorder.
+- **TrafficDatabase** — SQLite-backed persistent history. Stores completed requests (no headers), per-summary stats with domain breakdown (the `hourly_stats` table, one row per summary period keyed by its start), and a domain catalog for first-seen tracking. WAL mode, NSLock-serialized, 30-second drain from recorder.
 - **ProxyStore** — @Observable @MainActor state container. Refreshes UI every 2 seconds via Timer.
 
 ## Key Design Decisions

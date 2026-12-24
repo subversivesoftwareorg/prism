@@ -5,19 +5,23 @@ final class TrafficSummarizer {
     private let analyzer: PrivacyAnalyzer
     private let persistenceDir: URL
 
-    init(analyzer: PrivacyAnalyzer) {
+    /// `directory` defaults to ~/Library/Application Support/Prism/summaries.
+    init(analyzer: PrivacyAnalyzer, directory: URL? = nil) {
         self.analyzer = analyzer
 
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        persistenceDir = appSupport.appendingPathComponent("Prism/summaries", isDirectory: true)
+        if let directory {
+            persistenceDir = directory
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            persistenceDir = appSupport.appendingPathComponent("Prism/summaries", isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: persistenceDir, withIntermediateDirectories: true)
     }
 
-    func summarize(_ requests: [ProxyRequest]) -> TrafficSummary {
-        let timestamps = requests.map(\.timestamp)
-        let periodStart = timestamps.min() ?? Date()
-        let periodEnd = timestamps.max() ?? Date()
-
+    /// Summarizes `requests` as the traffic for `period`. The period comes from
+    /// the caller (see `SummaryCursor`) rather than from the requests' own
+    /// timestamps, so consecutive summaries share their boundaries exactly.
+    func summarize(_ requests: [ProxyRequest], period: Range<Date>) -> TrafficSummary {
         let grouped = Dictionary(grouping: requests, by: \.host)
 
         let domainBreakdowns: [DomainBreakdown] = grouped.map { host, reqs in
@@ -41,8 +45,8 @@ final class TrafficSummarizer {
         let concerns = analyzer.analyze(requests)
 
         let summary = TrafficSummary(
-            periodStart: periodStart,
-            periodEnd: periodEnd,
+            periodStart: period.lowerBound,
+            periodEnd: period.upperBound,
             totalRequests: requests.count,
             uniqueDomains: grouped.count,
             totalBytesIn: requests.reduce(0) { $0 + $1.bytesIn },
@@ -60,7 +64,10 @@ final class TrafficSummarizer {
     // MARK: - Persistence
 
     func save(_ summary: TrafficSummary) {
+        // Back-to-back summaries can start within the same second; with
+        // whole-second names the later file would overwrite the earlier one.
         let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let filename = "summary-\(formatter.string(from: summary.periodStart)).json"
         let url = persistenceDir.appendingPathComponent(filename)
 
