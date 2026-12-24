@@ -246,8 +246,10 @@ week: top apps, new domains, tracker trend ▼12%, encryption 99%." Weekly notif
 read — and the thing they'd screenshot to a friend.
 
 ### 4.4 Summary quality (S)
-- Fix overlap: hourly summarization should drain (`snapshotAndClear`) or track a watermark
-  so back-to-back summaries don't double-count the same trailing window.
+- ✅ Fix overlap: hourly summarization should drain (`snapshotAndClear`) or track a watermark
+  so back-to-back summaries don't double-count the same trailing window. Done with a
+  watermark (`SummaryCursor`): consecutive half-open periods that resume across restarts,
+  plus per-session tracking of counted requests so clock changes cannot recount or drop one.
 - Summaries should record which app (once 2.1 lands) and top *entities* (once 2.2 lands),
   not just raw hostnames.
 

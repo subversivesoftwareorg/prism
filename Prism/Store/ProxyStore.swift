@@ -22,7 +22,7 @@ final class ProxyStore {
     private let systemProxy = SystemProxyManager()
     private var refreshTimer: Timer?
     private var summaryTimer: Timer?
-    private var lastSummaryDate: Date?
+    private var summaryCursor = SummaryCursor(previousEnd: nil)
     private var lastAnalyzedGeneration: UInt64 = 0
     private var analysisInFlight = false
     private var healthTimer: Timer?
@@ -72,6 +72,8 @@ final class ProxyStore {
         repairStaleSystemProxy()
         summarizer.pruneOldSummaries(keepDays: summaryRetentionDays)
         summaries = summarizer.loadSummaries()
+        // The next summary picks up where the last saved one ended, across restarts.
+        summaryCursor = SummaryCursor(resumingAfter: summaries)
         isSystemProxyEnabled = systemProxy.isSystemProxyEnabled
 
         do {
@@ -180,20 +182,25 @@ final class ProxyStore {
 
     // MARK: - Manual Summary
 
+    /// Summarizes the traffic captured since the previous summary. The recorder
+    /// holds a rolling hour, so summarizing the whole snapshot would recount
+    /// whatever the previous run already covered; the cursor hands out only
+    /// requests no summary has counted yet.
     func generateSummaryNow() {
         let snapshot = recorder.snapshot()
-        guard !snapshot.isEmpty else { return }
+        guard let next = summaryCursor.next(from: snapshot, now: Date()) else { return }
 
-        let summary = summarizer.summarize(snapshot)
+        let summary = summarizer.summarize(next.requests, period: next.period)
         summarizer.save(summary)
         summaries.insert(summary, at: 0)
-        lastSummaryDate = Date()
 
         if let database = database {
-            let hourStart = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 3600) * 3600)
-            let reqs = snapshot
+            // Keyed by the summary's own start: periods never overlap, so two
+            // runs inside the same clock hour no longer replace each other's row.
+            let periodStart = next.period.lowerBound
+            let reqs = next.requests
             Task.detached(priority: .utility) {
-                try? database.recordHourlyStat(hourStart: hourStart, requests: reqs)
+                try? database.recordHourlyStat(hourStart: periodStart, requests: reqs)
             }
         }
     }

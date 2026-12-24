@@ -190,16 +190,20 @@ struct TrafficSummarizerTests {
 
     @Test("Generates summary from requests")
     func summarize() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("prism-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
         let analyzer = PrivacyAnalyzer()
-        let summarizer = TrafficSummarizer(analyzer: analyzer)
+        let summarizer = TrafficSummarizer(analyzer: analyzer, directory: directory)
 
         let requests = [
             ProxyRequest(method: "CONNECT", host: "example.com", port: 443, isEncrypted: true, bytesIn: 1000),
             ProxyRequest(method: "CONNECT", host: "example.com", port: 443, isEncrypted: true, bytesIn: 2000),
             ProxyRequest(method: "GET", host: "other.com", port: 80, path: "/", isEncrypted: false, bytesIn: 500),
         ]
+        let now = Date()
 
-        let summary = summarizer.summarize(requests)
+        let summary = summarizer.summarize(requests, period: now.addingTimeInterval(-60)..<now)
 
         #expect(summary.totalRequests == 3)
         #expect(summary.uniqueDomains == 2)
